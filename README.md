@@ -1,5 +1,7 @@
 # Jithub for DeepSeek Harness
 
+<img src="assets/icon-512.png" width="84" height="84" alt="Jithub 图标" align="right">
+
 [![awesome-dsh-plugin](https://img.shields.io/badge/awesome--dsh--plugin-listed-4D6BFE?style=flat-square)](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)
 [![GitHub release](https://img.shields.io/github/v/release/KratosLee-6/dsh-plugin-jithub?style=flat-square)](https://github.com/KratosLee-6/dsh-plugin-jithub/releases)
 [![license: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
