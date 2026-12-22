@@ -1,5 +1,9 @@
 # 更新记录
 
+## 社区收录（2026-12-22）
+
+- Jithub for DeepSeek Harness 已通过审核并合并进 **[awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)** 的 `ui` 分类（[PR #25317](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/25317)）。
+
 ## 0.2.0 — 2026-12-22
 
 ### 新增：灵感选品台（OpenUI-inspired）

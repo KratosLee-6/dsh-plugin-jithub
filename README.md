@@ -1,5 +1,9 @@
 # Jithub for DeepSeek Harness
 
+[![awesome-dsh-plugin](https://img.shields.io/badge/awesome--dsh--plugin-listed-4D6BFE?style=flat-square)](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)
+[![GitHub release](https://img.shields.io/github/v/release/KratosLee-6/dsh-plugin-jithub?style=flat-square)](https://github.com/KratosLee-6/dsh-plugin-jithub/releases)
+[![license: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
+
 > **像逛应用商店一样逛 GitHub。** 把开源桌面软件做成一家可以慢慢逛的店，直接开在 DeepSeek Harness 里。
 
 ## 这个项目主要做什么
@@ -112,6 +116,11 @@
 | 行为 | 上游桌面端功能以该项目为准 | 不自动安装或管理下载任务，只跳转官方链接 |
 
 两者不是同一个项目，也没有官方隶属关系。上游问题请反馈给 [Jensen-AI-dot/Jithub](https://github.com/Jensen-AI-dot/Jithub)；这个 DSH 改编版的问题欢迎提到本仓库的 Issues。
+
+## 收录与发布
+
+- 2026-12-22：[KratosLee-6/dsh-plugin-jithub](https://github.com/KratosLee-6/dsh-plugin-jithub) 经审核合并进社区精选目录 **[awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)** 的 `ui` 分类（[PR #25317](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/25317)）。
+- 可安装版本以 [GitHub Releases](https://github.com/KratosLee-6/dsh-plugin-jithub/releases) 的 `v0.2.0` 为准；也可以直接使用仓库根目录作为插件包。
 
 ## 已知边界
 
