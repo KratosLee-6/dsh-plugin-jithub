@@ -9,17 +9,32 @@ import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  NEED_MAX,
+  PICK_SYSTEM_PROMPT,
+  buildPickMessages,
+  createBriefParser,
+  describePickFailure,
+  normalizeNeed,
+  rankApps,
+} from './lib/brief.js'
 
 export const name = 'jithub'
 export const inject = ['webServer']
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CATALOG_TEXT = readFileSync(join(HERE, 'data', 'apps.json'), 'utf8')
+const CATALOG = JSON.parse(CATALOG_TEXT)
 const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9_.-]+$/
 const CACHE_TTL_MS = 5 * 60 * 1000
 const SEARCH_PAGE_SIZE = 24
 // GitHub repository search only exposes the first 1000 results.
 const SEARCH_PAGE_LIMIT = Math.ceil(1000 / SEARCH_PAGE_SIZE)
+const PICK_CANDIDATES = 26
+const PICK_MAX_TOKENS = 1600
+const PICK_WINDOW_MS = 60 * 1000
+const PICK_MAX_PER_WINDOW = 5
+const PICK_MAX_BODY_BYTES = 8192
 const repoCache = new Map()
 
 export class GitHubError extends Error {
@@ -261,11 +276,114 @@ function guard(method) {
   return null
 }
 
+function headerValue(req, name) {
+  const headers = (req && req.headers) || {}
+  if (typeof headers.get === 'function') return headers.get(name) || ''
+  const wanted = name.toLowerCase()
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() === wanted) {
+      const value = headers[key]
+      return Array.isArray(value) ? String(value[0] || '') : String(value || '')
+    }
+  }
+  return ''
+}
+
+function sameOriginRequest(req) {
+  const origin = headerValue(req, 'origin')
+  if (!origin) return true
+  if (headerValue(req, 'sec-fetch-site').toLowerCase() === 'cross-site') return false
+  try {
+    const originHost = new URL(origin).host
+    return [headerValue(req, 'host'), headerValue(req, 'x-forwarded-host')].filter(Boolean).includes(originHost)
+  } catch {
+    return false
+  }
+}
+
+class PickRequestError extends Error {
+  constructor(message, status, code) {
+    super(message)
+    this.name = 'PickRequestError'
+    this.status = status
+    this.code = code
+  }
+}
+
+async function readJsonBody(req, maxBytes = PICK_MAX_BODY_BYTES) {
+  const chunks = []
+  let size = 0
+  const add = (chunk) => {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    size += buf.length
+    if (size > maxBytes) throw new PickRequestError('请求内容过大', 413, 'too_large')
+    chunks.push(buf)
+  }
+  if (req.body !== undefined) {
+    if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body) && !(req.body instanceof Uint8Array)) {
+      throw new PickRequestError('请求体必须是 JSON', 400, 'bad_body')
+    }
+    add(req.body || '')
+  } else if (typeof req[Symbol.asyncIterator] === 'function') {
+    for await (const chunk of req) add(chunk)
+  } else {
+    throw new PickRequestError('无法读取请求内容', 400, 'bad_body')
+  }
+  if (size === 0) throw new PickRequestError('请求内容为空', 400, 'bad_body')
+  let parsed
+  try { parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { throw new PickRequestError('请求内容不是有效的 JSON', 400, 'bad_json') }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new PickRequestError('请求体必须是 JSON 对象', 400, 'bad_body')
+  return parsed
+}
+
+function pickHttpStatus(code) {
+  const c = String(code || '').toUpperCase()
+  if (c === 'NO_MODEL' || c === 'NO_ADAPTER' || c === 'MISSING_CREDENTIAL' || c === 'INVALID_CREDENTIAL' || c === 'AUTH') return 503
+  return 502
+}
+
+function writeStreamEvent(res, event) {
+  if (res.writableEnded || res.destroyed) return false
+  try { res.write(JSON.stringify(event) + '\n'); return true } catch { return false }
+}
+
 /**
- * Register the read-only routes and return a teardown function.
- * Exported separately so the contract can be unit-tested without a live Host.
+ * Open the model stream with the least reasoning effort advertised by the
+ * selected model and a small output cap. Prepared calls keep the exact model
+ * capability and adapter generation from preparation through dispatch.
  */
-export function createJithubRoutes(github = { liveRepoDetails, liveSearch }) {
+async function openPickStream(llm, selection, messages, signal) {
+  const base = {
+    provider: selection.provider,
+    model: selection.model,
+    ...(selection.reasoningEffort !== undefined ? { reasoningEffort: selection.reasoningEffort } : {}),
+    maxTokens: PICK_MAX_TOKENS,
+  }
+  if (typeof llm.prepareCall === 'function') {
+    const prepared = await llm.prepareCall(base, signal, (controls, model) => {
+      const next = { ...controls, maxTokens: PICK_MAX_TOKENS }
+      const efforts = model && model.reasoning && Array.isArray(model.reasoning.efforts) ? model.reasoning.efforts : []
+      if (efforts.length > 0 && efforts[0] && efforts[0].id !== undefined) next.reasoningEffort = efforts[0].id
+      else if (efforts.length === 0) delete next.reasoningEffort
+      return next
+    })
+    return prepared.stream({ ...prepared.config, system: PICK_SYSTEM_PROMPT, messages, signal })
+  }
+  return llm.stream({ ...base, system: PICK_SYSTEM_PROMPT, messages, signal })
+}
+
+/**
+ * Register the Jithub routes. The catalog and GitHub gateway are read-only;
+ * `POST /jithub/api/pick` is the only route that calls a model, only when the
+ * user explicitly presses the generate button. `deps` exists for unit tests
+ * and defaults to live DSH services supplied by `apply`.
+ */
+export function createJithubRoutes(github = { liveRepoDetails, liveSearch }, deps = {}) {
+  const getLlm = typeof deps.getLlm === 'function' ? deps.getLlm : () => undefined
+  const getSelection = typeof deps.getSelection === 'function' ? deps.getSelection : () => undefined
+  const now = typeof deps.now === 'function' ? deps.now : Date.now
+  let pickActive = false
+  const pickTimes = []
   return [
     {
       path: '/jithub/api/catalog',
@@ -307,6 +425,104 @@ export function createJithubRoutes(github = { liveRepoDetails, liveSearch }) {
         }
       },
     },
+    {
+      path: '/jithub/api/pick',
+      async handler(req, res) {
+        if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: '只支持 POST（生成）请求', code: 'method_not_allowed' })
+        if (!sameOriginRequest(req)) return sendJson(res, 403, { ok: false, error: '只接受来自 DSH 页面的同源请求', code: 'bad_origin' })
+        if (!/^application\/json(?:\s*;|$)/i.test(headerValue(req, 'content-type'))) {
+          return sendJson(res, 415, { ok: false, error: '请求内容必须是 JSON', code: 'bad_content_type' })
+        }
+        const length = Number(headerValue(req, 'content-length'))
+        if (Number.isFinite(length) && length > PICK_MAX_BODY_BYTES) return sendJson(res, 413, { ok: false, error: '请求内容过大', code: 'too_large' })
+        let body
+        try { body = await readJsonBody(req) } catch (error) {
+          if (error instanceof PickRequestError) return sendJson(res, error.status, { ok: false, error: error.message, code: error.code })
+          return sendJson(res, 400, { ok: false, error: '无法读取请求内容', code: 'bad_body' })
+        }
+        const need = normalizeNeed(body.need)
+        if (need.length < 2) return sendJson(res, 400, { ok: false, error: '请用一两句话说说你想找什么工具', code: 'empty_need' })
+        if (String(body.need || '').trim().length > NEED_MAX) return sendJson(res, 400, { ok: false, error: `需求请控制在 ${NEED_MAX} 字以内`, code: 'need_too_long' })
+        const llm = getLlm()
+        let selection
+        try { selection = getSelection() } catch { selection = undefined }
+        if (!llm || typeof llm.stream !== 'function' || !selection || typeof selection.provider !== 'string' || typeof selection.model !== 'string' || !selection.provider || !selection.model) {
+          return sendJson(res, 503, { ok: false, error: 'DSH 的默认模型还没有配置好。请先在「设置 → 模型」中选好默认模型，再回来生成选品单。', code: 'no_model' })
+        }
+        if (pickActive) return sendJson(res, 429, { ok: false, error: '上一份选品单还在生成中，请稍候，或先停止它再试。', code: 'pick_busy' })
+        const t = now()
+        while (pickTimes.length > 0 && t - pickTimes[0] > PICK_WINDOW_MS) pickTimes.shift()
+        if (pickTimes.length >= PICK_MAX_PER_WINDOW) return sendJson(res, 429, { ok: false, error: '生成得有点频繁，请过一分钟再试。', code: 'pick_rate_limited' })
+        const candidates = rankApps(need, CATALOG.apps, PICK_CANDIDATES)
+        if (candidates.length === 0) return sendJson(res, 404, { ok: false, error: '应用目录暂时不可用', code: 'no_candidates' })
+        const allowedIds = candidates.map((app) => app.id)
+        const parser = createBriefParser(allowedIds)
+        const abort = new AbortController()
+        let clientClosed = false
+        const onClose = () => { if (!res.writableEnded) { clientClosed = true; abort.abort() } }
+        if (typeof res.on === 'function') res.on('close', onClose)
+        pickActive = true
+        pickTimes.push(t)
+        let headersOpened = false
+        try {
+          const stream = await openPickStream(llm, selection, buildPickMessages(need, candidates), abort.signal)
+          res.statusCode = 200
+          res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8')
+          res.setHeader('Cache-Control', 'no-store')
+          res.setHeader('X-Content-Type-Options', 'nosniff')
+          if (typeof res.flushHeaders === 'function') res.flushHeaders()
+          headersOpened = true
+          writeStreamEvent(res, {
+            type: 'start', provider: selection.provider, model: selection.model,
+            candidates: candidates.slice(0, 4).map((app) => app.id), candidateCount: candidates.length,
+          })
+          let sawText = false
+          let finishKind = 'stop'
+          let failure = null
+          for await (const chunk of stream) {
+            if (clientClosed) break
+            if (!chunk || typeof chunk !== 'object') continue
+            if (chunk.type === 'text-delta' && typeof chunk.text === 'string') {
+              sawText = true
+              for (const component of parser.push(chunk.text)) writeStreamEvent(res, { type: 'component', component })
+            } else if (chunk.type === 'finish') {
+              finishKind = (chunk.reason && chunk.reason.kind) || 'stop'
+              failure = (chunk.reason && chunk.reason.failure) || null
+            }
+          }
+          if (clientClosed) return
+          for (const component of parser.finish()) writeStreamEvent(res, { type: 'component', component })
+          if (finishKind === 'error' || finishKind === 'aborted') {
+            const mapped = describePickFailure(failure || { code: finishKind.toUpperCase(), message: finishKind === 'aborted' ? 'aborted' : '' })
+            writeStreamEvent(res, { type: 'error', code: mapped.code, message: mapped.message })
+            return
+          }
+          const counts = parser.counts
+          if (counts.picks === 0) {
+            const truncated = finishKind === 'max-tokens'
+            writeStreamEvent(res, {
+              type: 'error', code: 'bad_format',
+              message: truncated
+                ? '模型回答达到长度上限，还没有形成可用的选品单。请重试一次。'
+                : sawText
+                  ? '模型没有按约定的受控组件格式给出可选应用。请重试，或在 DSH 设置中换一个默认模型。'
+                  : '模型没有返回可读内容。请检查 DSH 的默认模型设置后再试。',
+            })
+            return
+          }
+          writeStreamEvent(res, { type: 'done', truncated: finishKind === 'max-tokens', picks: counts.picks, notes: counts.notes })
+        } catch (error) {
+          if (clientClosed) return
+          const mapped = describePickFailure(error)
+          if (!headersOpened) sendJson(res, pickHttpStatus(mapped.code), { ok: false, error: mapped.message, code: mapped.code })
+          else writeStreamEvent(res, { type: 'error', ...mapped })
+        } finally {
+          pickActive = false
+          if (typeof res.off === 'function') res.off('close', onClose)
+          if (!res.writableEnded) { try { res.end() } catch {} }
+        }
+      },
+    },
   ]
 }
 
@@ -318,7 +534,11 @@ export function apply(ctx) {
     }
   }
   try {
-    for (const route of createJithubRoutes()) {
+    const service = (key) => { try { return typeof ctx.get === 'function' ? ctx.get(key) : undefined } catch { return undefined } }
+    for (const route of createJithubRoutes(undefined, {
+      getLlm: () => service('llm'),
+      getSelection: () => { const model = service('agentDefaultModel'); return model && typeof model.currentSelection === 'function' ? model.currentSelection() : undefined },
+    })) {
       const dispose = ctx.webServer.register({ kind: 'exact', ...route })
       disposers.push(dispose)
     }
@@ -329,4 +549,4 @@ export function apply(ctx) {
   try { ctx.effect(() => teardown) } catch { ctx.on('dispose', teardown) }
 }
 
-export const __test = { CATALOG: JSON.parse(CATALOG_TEXT), createJithubRoutes, normalizeRepo, normalizeSearchQuery, mapRepo, mapRelease }
+export const __test = { CATALOG, createJithubRoutes, normalizeRepo, normalizeSearchQuery, mapRepo, mapRelease }

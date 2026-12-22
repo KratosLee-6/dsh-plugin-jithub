@@ -142,13 +142,13 @@ test('HTTP routes serve the catalog and enforce read-only, bounded live calls', 
   assert.equal((await invoke(byPath['/jithub/api/search'], '/jithub/api/search?q=boom')).status, 429)
 })
 
-test('apply registers three routes and its effect cleans them up', async () => {
+test('apply registers four routes and its effect cleans them up', async () => {
   const h = harness()
   apply(h.ctx)
-  assert.equal(h.routes.size, 3)
-  assert.deepEqual([...h.routes.keys()].sort(), ['/jithub/api/catalog', '/jithub/api/repo', '/jithub/api/search'])
+  assert.equal(h.routes.size, 4)
+  assert.deepEqual([...h.routes.keys()].sort(), ['/jithub/api/catalog', '/jithub/api/pick', '/jithub/api/repo', '/jithub/api/search'])
   assert.equal(typeof h.cleanup, 'function')
   h.cleanup()
   assert.equal(h.routes.size, 0)
-  assert.equal(h.disposed(), 3)
+  assert.equal(h.disposed(), 4)
 })
