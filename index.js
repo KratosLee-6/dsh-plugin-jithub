@@ -440,6 +440,7 @@ export function createJithubRoutes(github = { liveRepoDetails, liveSearch }, dep
           if (error instanceof PickRequestError) return sendJson(res, error.status, { ok: false, error: error.message, code: error.code })
           return sendJson(res, 400, { ok: false, error: '无法读取请求内容', code: 'bad_body' })
         }
+        if (typeof body.need !== 'string') return sendJson(res, 400, { ok: false, error: '请用文字说明你想找什么工具', code: 'bad_need' })
         const need = normalizeNeed(body.need)
         if (need.length < 2) return sendJson(res, 400, { ok: false, error: '请用一两句话说说你想找什么工具', code: 'empty_need' })
         if (String(body.need || '').trim().length > NEED_MAX) return sendJson(res, 400, { ok: false, error: `需求请控制在 ${NEED_MAX} 字以内`, code: 'need_too_long' })
@@ -514,7 +515,14 @@ export function createJithubRoutes(github = { liveRepoDetails, liveSearch }, dep
         } catch (error) {
           if (clientClosed) return
           const mapped = describePickFailure(error)
-          if (!headersOpened) sendJson(res, pickHttpStatus(mapped.code), { ok: false, error: mapped.message, code: mapped.code })
+          if (!headersOpened) {
+            // Model preparation can fail before `start`; send the same local candidates so
+            // the board can still offer a useful fallback without another model call.
+            sendJson(res, pickHttpStatus(mapped.code), {
+              ok: false, error: mapped.message, code: mapped.code,
+              candidates: candidates.slice(0, 4).map((app) => app.id),
+            })
+          }
           else writeStreamEvent(res, { type: 'error', ...mapped })
         } finally {
           pickActive = false

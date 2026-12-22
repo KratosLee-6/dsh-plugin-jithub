@@ -166,6 +166,24 @@ test('missing default model or selection is a clean 503 before streaming', async
   }
 })
 
+test('model preparation failure before streaming still returns local candidate fallback', async () => {
+  const llm = {
+    async prepareCall() { throw Object.assign(new Error('no adapter for test-provider'), { code: 'NO_ADAPTER' }) },
+    stream() { throw new Error('stream should not be reached') },
+  }
+  const route = pickRoute({ getLlm: () => llm, getSelection: () => selection })
+  const res = fakeResponse()
+  await route.handler(fakeRequest({ need: NEED }), res)
+  assert.equal(res.statusCode, 503)
+  const body = JSON.parse(res.chunks.join(''))
+  assert.equal(body.ok, false)
+  assert.equal(body.code, 'no_adapter')
+  assert.match(body.error, /设置 → 模型/)
+  assert.ok(Array.isArray(body.candidates) && body.candidates.length > 0 && body.candidates.length <= 4)
+  assert.ok(body.candidates.includes('rustdesk/rustdesk'))
+  assert.equal(res.writableEnded, true)
+})
+
 test('request validation: method, origin, content type, size and need bounds', async () => {
   const route = pickRoute({ getLlm: () => textLlm(GOOD_BRIEF), getSelection: () => selection })
   const cases = [
@@ -173,6 +191,9 @@ test('request validation: method, origin, content type, size and need bounds', a
     [fakeRequest({ need: NEED }, { headers: { origin: 'https://evil.example' } }), 403, 'bad_origin'],
     [fakeRequest({ need: NEED }, { headers: { 'content-type': 'text/plain' } }), 415, 'bad_content_type'],
     [fakeRequest({ need: ' ' }), 400, 'empty_need'],
+    [fakeRequest({ need: {} }), 400, 'bad_need'],
+    [fakeRequest({ need: 42 }), 400, 'bad_need'],
+    [fakeRequest({}), 400, 'bad_need'],
     [fakeRequest({ need: '字'.repeat(300) }), 400, 'need_too_long'],
     [fakeRequest({ need: NEED }, { headers: { 'content-length': '10000' } }), 413, 'too_large'],
     [fakeRequest('{not json'), 400, 'bad_json'],

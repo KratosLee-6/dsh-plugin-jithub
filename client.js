@@ -1140,14 +1140,37 @@ window.__ModuleLoader__.load({
           }
         }
         try {
-          const res = await fetch(`${API}/pick`, {
-            method: 'POST', signal: controller.signal,
-            headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
-            body: JSON.stringify({ need: ask }),
-          })
+          // After Stop, the Host may need a moment to settle the aborted model
+          // stream and release its single-flight slot. Retry only that specific
+          // 429 instead of showing a confusing "busy" error on an immediate retry.
+          let res = null
+          let errorBody = null
+          for (let attempt = 0; attempt < 3; attempt++) {
+            res = await fetch(`${API}/pick`, {
+              method: 'POST', signal: controller.signal,
+              headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
+              body: JSON.stringify({ need: ask }),
+            })
+            if (res.status !== 429) break
+            errorBody = await res.json().catch(() => null)
+            if (!errorBody || errorBody.code !== 'pick_busy' || attempt === 2) break
+            await new Promise((resolve) => {
+              const timer = setTimeout(resolve, 450 * (attempt + 1))
+              controller.signal.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
+            })
+            if (controller.signal.aborted) throw new Error('已停止生成')
+            if (seq !== pickSeq.current) return
+            errorBody = null
+          }
+          if (!res || controller.signal.aborted) throw new Error('已停止生成')
           if (!res.ok) {
-            const body = await res.json().catch(() => null)
-            throw new Error((body && body.error) || `HTTP ${res.status}`)
+            const body = errorBody || await res.json().catch(() => null)
+            const error = new Error((body && body.error) || `HTTP ${res.status}`)
+            error.code = String((body && body.code) || 'http_error')
+            error.candidates = Array.isArray(body && body.candidates)
+              ? body.candidates.filter((id) => typeof id === 'string' && appsById.has(id)).slice(0, 4)
+              : []
+            throw error
           }
           if (!res.body || typeof res.body.getReader !== 'function') throw new Error('当前环境不支持流式响应，请更新 DSH 后重试。')
           const reader = res.body.getReader()
@@ -1197,7 +1220,12 @@ window.__ModuleLoader__.load({
             setPick((prev) => ({ ...prev, status: 'stopped' }))
             return
           }
-          setPick((prev) => ({ ...prev, status: 'error', error: String((error && error.message) || error).slice(0, 400), code: 'network' }))
+          setPick((prev) => ({
+            ...prev, status: 'error',
+            error: String((error && error.message) || error).slice(0, 400),
+            code: (error && error.code) || 'network',
+            candidates: error && Array.isArray(error.candidates) && error.candidates.length > 0 ? error.candidates : prev.candidates,
+          }))
         } finally {
           if (pickAbortRef.current === controller) pickAbortRef.current = null
         }
