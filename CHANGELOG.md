@@ -1,5 +1,34 @@
 # 更新记录
 
+## 0.3.0 — 2026-12-26
+
+### 数据：接入上游 Jithub v0.6.0 的四份应用数据
+
+- 内置目录从 **404 款增加到 764 款**：原有 `catalog` 253 款与 `windows-curated` 151 款保留，新增 `practical` 260 款与 `github` 100 款。按上游 Windows 视角合并，其中 **694 款**附带官方 Windows 安装包入口，**70 款**为仅 GitHub 项目（列出获取方式，详情页仍实时查找最新 Release）。新增的 360 款全部带中文标题、简介与分类。
+- 原有 404 款的 `title`、`summary`、`categories` 保持不变（含 47 条上游没有的手写中文简介）；新条目的图标在缺省时回退到作者头像。
+- 详情页对仅 GitHub 项目显示获取方式（如「命令行工具」「自托管服务」）；无现成安装包时提示查看源码或 Releases，而不再误称「下面展示目录快照」。仅 GitHub 项目在卡片上有「GitHub 项目」标签，收藏时保留该字段。
+
+### 自动同步上游数据
+
+- 新增 `scripts/sync-upstream.mjs`：从 `Jensen-AI-dot/Jithub` 的 `catalog/windows/practical/github` 数据源重建 `data/apps.json`。保留已有中文标题/简介/分类、刷新动态字段，校验中文简介、分类和 GitHub 官方下载链接；缺中文元数据的候选会跳过并提示，可用 `data/overrides.json` 补充。
+- 新增每日定时工作流 `.github/workflows/sync-upstream.yml`：UTC 03:23 检查上游，先跑全部测试，仅在 `data/apps.json` 真的变化且测试通过后由 `github-actions[bot]` 自动提交到 `main`；支持 `workflow_dispatch` 手动触发，失败不改动主分支。新增 `ci.yml` 在 push/PR 时运行测试与语法检查。
+- 同步脚本幂等：上游数据未变化时不会改写文件；上游元数据写入 `meta.upstream` 与 `meta.sourceCounts`。`npm run check` 一并检查同步脚本，`npm run sync:data` 可手动执行。
+
+### 文档与兼容
+
+- README / locale / THIRD_PARTY_NOTICES 更新为 764 款的数据口径与来源说明；新增「自动同步上游数据」章节。
+- 已在 DSH `0.3.0-rc.5` 环境复核：插件仍为 `active`；兼容性无变化。
+
+### 修复
+
+- 修复在「全部应用」搜索时点击结果卡片不打开详情的问题：选中应用后优先展示详情，「返回应用商店」会回到原来的搜索结果；在详情页顶部重新输入搜索词会退出详情回到列表。
+
+### 验证
+
+- 32 项 Node 测试（`npm test`）：Brief 检索/解析/流式（9）、生成路由（10）、Host/目录（7）、上游同步（6）。
+- 对上游 v0.6.0 数据（commit `189b9595dfcc`）实测同步：764 款、旧 404 款中文资料零变更、第二次运行判定已是最新；`npm run check` 通过。
+- 无头 Chrome 接入同步后的 764 款真实目录数据（mock 实时接口与选品）：全部应用渲染 764 张卡片与 70 个「GitHub 项目」标签；AFFiNE 详情展示目录快照安装包，MarkItDown 详情显示「Python 工具」获取方式且不误报目录快照；搜索结果点击进入详情并返回、深色主题与 390 px 窄屏均通过，浏览器无报错。
+
 ## 社区收录（2026-12-22）
 
 - Jithub for DeepSeek Harness 已通过审核并合并进 **[awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)** 的 `ui` 分类（[PR #25317](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/25317)）。

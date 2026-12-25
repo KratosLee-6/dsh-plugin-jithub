@@ -1,0 +1,55 @@
+name: Sync upstream Jithub catalog
+
+# Once a day, rebuild the bundled catalog from upstream Jithub data and commit
+# data/apps.json only when the app list actually changed. Tests run before the
+# commit; a failing sync leaves main untouched. Trigger it manually from the
+# Actions tab (or `gh workflow run sync-upstream.yml`) after an upstream release.
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream-catalog
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve upstream commit
+        id: upstream
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "sha=$(gh api repos/Jensen-AI-dot/Jithub/commits/main --jq .sha)" >> "$GITHUB_OUTPUT"
+      - name: Rebuild catalog from upstream data
+        run: node scripts/sync-upstream.mjs --ref main --commit "${{ steps.upstream.outputs.sha }}"
+      - name: Validate
+        run: |
+          npm test
+          npm run check
+      - name: Commit when upstream data changed
+        env:
+          UPSTREAM_SHA: ${{ steps.upstream.outputs.sha }}
+        run: |
+          if git diff --quiet -- data/apps.json; then
+            echo "No upstream catalog changes; nothing to commit."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/apps.json
+          git commit -m "chore: sync upstream Jithub catalog (${UPSTREAM_SHA:0:8})"
+          git push origin HEAD:main

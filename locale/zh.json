@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Jithub 开源应用商店",
-    "description": "像逛应用商店一样逛 GitHub：内置 404 款开源桌面应用的中文简介、分类、星标与 Windows 安装包入口，支持收藏和实时搜索公开 GitHub 仓库。新增 OpenUI 灵感的「灵感选品台」：说出需求，由 DSH 默认模型从目录中挑选 1–3 款并流式生成选品单。下载仅跳转到 GitHub 官方 Release，不自动安装。"
+    "description": "像逛应用商店一样逛 GitHub：内置 760+ 款开源桌面应用与 GitHub 项目的中文简介、分类与星标，其中 690+ 款附带 Windows 安装包入口，目录随上游数据每日自动同步。支持收藏和实时搜索公开 GitHub 仓库；OpenUI 灵感的「灵感选品台」可让 DSH 默认模型从目录中挑选 1–3 款并流式生成选品单。下载仅跳转到 GitHub 官方 Release，不自动安装。"
   }
 }

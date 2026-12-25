@@ -1,8 +1,8 @@
 {
   "name": "dsh-plugin-jithub",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Jithub — browse GitHub like an app store inside DeepSeek Harness, with an OpenUI-inspired generative picking board.",
+  "description": "Jithub — browse GitHub like an app store inside DeepSeek Harness, with an auto-synced catalog and an OpenUI-inspired generative picking board.",
   "type": "module",
   "license": "MIT",
   "author": "KratosLee-6",
@@ -38,6 +38,7 @@
     "index.js",
     "client.js",
     "lib",
+    "scripts",
     "cordis.patch.yml",
     "data/apps.json",
     "locale/*.json",
@@ -62,6 +63,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "check": "node --check index.js && node --check client.js && node --check lib/brief.js"
+    "check": "node --check index.js && node --check client.js && node --check lib/brief.js && node --check scripts/sync-upstream.mjs",
+    "sync:data": "node scripts/sync-upstream.mjs"
   }
 }

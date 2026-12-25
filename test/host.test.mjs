@@ -16,9 +16,10 @@ const { CATALOG } = __test
 
 test('bundled catalog is complete, unique, localized and points only at official GitHub downloads', () => {
   assert.equal(CATALOG.schemaVersion, 1)
-  assert.equal(CATALOG.apps.length, 404)
-  assert.equal(CATALOG.meta.total, 404)
-  assert.equal(new Set(CATALOG.apps.map((a) => a.id)).size, 404)
+  assert.ok(CATALOG.apps.length >= 764, `catalog shrank to ${CATALOG.apps.length}; upstream sync should only add apps`)
+  assert.equal(CATALOG.meta.total, CATALOG.apps.length)
+  assert.equal(CATALOG.meta.sourceCounts.accessOnly, CATALOG.apps.filter((a) => !a.downloads.windows).length)
+  assert.equal(new Set(CATALOG.apps.map((a) => a.id)).size, CATALOG.apps.length)
   for (const app of CATALOG.apps) {
     assert.match(app.fullName, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)
     assert.equal(app.id, app.fullName.toLowerCase())
@@ -27,7 +28,9 @@ test('bundled catalog is complete, unique, localized and points only at official
     assert.ok(app.categories.length >= 1)
     assert.ok(app.stars >= 0)
     assert.ok(app.url.startsWith('https://github.com/'))
-    assert.ok(app.downloads.windows, `missing Windows download for ${app.fullName}`)
+    // Windows-ready apps either carry an official Windows package or a GitHub
+    // "access" note for browse-only projects (e.g. libraries and web services).
+    assert.ok(app.downloads.windows || app.access, `missing Windows download or access note for ${app.fullName}`)
     for (const download of Object.values(app.downloads)) {
       assert.match(download.url, /^https:\/\/github\.com\//)
       assert.ok(download.name.length > 0 && download.size > 0)
@@ -37,6 +40,8 @@ test('bundled catalog is complete, unique, localized and points only at official
   for (const category of priorities) assert.ok(CATALOG.apps.filter((a) => a.categories.includes(category)).length >= 10, category)
   assert.ok(CATALOG.apps.some((a) => a.fullName === 'rustdesk/rustdesk'))
   assert.ok(CATALOG.apps.some((a) => a.fullName === 'localsend/localsend'))
+  assert.ok(CATALOG.apps.some((a) => a.origin === 'practical'))
+  assert.ok(CATALOG.apps.some((a) => a.origin === 'github' && a.access && !a.downloads.windows))
 })
 
 test('normalizeRepo accepts canonical forms and rejects unsafe or malformed values', () => {
@@ -126,7 +131,7 @@ test('HTTP routes serve the catalog and enforce read-only, bounded live calls', 
   assert.equal(catalog.status, 200)
   assert.match(catalog.headers['content-type'], /application\/json/)
   assert.equal(catalog.headers['cache-control'], 'no-store')
-  assert.equal(JSON.parse(catalog.body).apps.length, 404)
+  assert.equal(JSON.parse(catalog.body).apps.length, CATALOG.apps.length)
   assert.equal((await invoke(byPath['/jithub/api/catalog'], '/jithub/api/catalog', 'POST')).status, 405)
 
   const repo = await invoke(byPath['/jithub/api/repo'], '/jithub/api/repo?repo=rustdesk%2Frustdesk')

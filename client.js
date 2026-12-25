@@ -601,6 +601,7 @@ window.__ModuleLoader__.load({
       const tags = []
       if (app.language) tags.push(app.language)
       if (app.license) tags.push(app.license)
+      if (app.access && app.origin && !(app.downloads && app.downloads.windows)) tags.push('GitHub 项目')
       const open = () => onOpen(app)
       return h('article', { className: 'jh-card' },
         h('button', { type: 'button', className: 'jh-card-open', onClick: open, 'aria-label': `查看 ${app.title || app.name} 的详情` },
@@ -768,7 +769,7 @@ window.__ModuleLoader__.load({
         digest ? h('div', { className: 'jh-checksum', title: digest }, h('span', null, 'SHA-256'), h('code', null, digest)) : null)
     }
 
-    function DetailPage({ app, hasCatalogEntry, favorite, onToggleFavorite, onBack }) {
+      function DetailPage({ app, favorite, onToggleFavorite, onBack }) {
       const [live, setLive] = useState(null)
       const [liveStatus, setLiveStatus] = useState('loading')
       const [liveError, setLiveError] = useState('')
@@ -835,6 +836,9 @@ window.__ModuleLoader__.load({
       const bundledForPlatform = useMemo(() => bundledAssets.filter((a) => a.platform === platform), [bundledAssets, platform])
       const assets = liveForPlatform.length > 0 ? liveForPlatform : bundledForPlatform
       const fromLiveRelease = liveForPlatform.length > 0
+      // Some GitHub picks are bundled browse-only: they have no curated
+      // installer snapshot and rely entirely on the live Release lookup.
+      const hasSnapshotDownloads = bundledAssets.length > 0
       const release = live && live.release ? live.release : null
       const versionLabel = fromLiveRelease && release && release.tag ? `最新 ${release.tag}` : (app.version ? `目录快照 ${app.version}` : '目录快照')
       const primaryCategory = CATEGORY_MAP[(info.categories && info.categories[0]) || 'other'] || CATEGORY_MAP.other
@@ -862,6 +866,7 @@ window.__ModuleLoader__.load({
               h('span', { className: 'jh-chip jh-chip-brand' }, h(Icon, { name: primaryCategory.icon, size: 12 }), primaryCategory.label),
               info.language ? h('span', { className: 'jh-chip' }, info.language) : null,
               info.version ? h('span', { className: 'jh-chip' }, info.version) : null,
+              app.access && !app.downloads.windows ? h('span', { className: 'jh-chip', title: '这个项目的获取方式' }, app.access) : null,
               h('span', { className: 'jh-chip jh-chip-repo', title: app.fullName }, app.fullName)),
             h('div', { className: 'jh-detail-actions' },
               h('a', { className: 'jh-btn jh-btn-primary', href: repoUrl, target: '_blank', rel: 'noopener noreferrer' }, h(Icon, { name: 'external', size: 15 }), '在 GitHub 查看'),
@@ -882,21 +887,25 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'jh-inline-progress', style: { marginTop: '9px' } })) : null,
               liveStatus === 'error' ? h('div', { className: 'jh-warn-box', style: { marginTop: '11px' } },
                 h(Icon, { name: 'alert', size: 14 }),
-                h('div', { style: { flex: 1 } }, `没读到最新 Release：${liveError}${hasCatalogEntry ? ' 当前仍可查看目录快照。' : ' 请检查网络后再试。'}`, h('button', { type: 'button', className: 'jh-link-btn', style: { marginLeft: '4px', color: 'inherit', textDecoration: 'underline' }, onClick: () => setReload((n) => n + 1) }, '重试'))) : null,
+                h('div', { style: { flex: 1 } }, `没读到最新 Release：${liveError}${hasSnapshotDownloads ? ' 当前仍可查看目录快照。' : ' 请检查网络后再试。'}`, h('button', { type: 'button', className: 'jh-link-btn', style: { marginLeft: '4px', color: 'inherit', textDecoration: 'underline' }, onClick: () => setReload((n) => n + 1) }, '重试'))) : null,
               liveStatus === 'success' && release ? h('div', { className: 'jh-download-status jh-ok' }, h(Icon, { name: 'check', size: 13 }), `已同步 GitHub 最新正式版 ${release.tag || ''}`) : null,
               liveStatus === 'success' && !release ? (live.releaseError
                 ? h('div', { className: 'jh-download-status jh-warn' }, h(Icon, { name: 'alert', size: 13 }), h('span', null, `读取 Release 失败：${live.releaseError} `, h('button', { type: 'button', className: 'jh-link-btn', style: { color: 'inherit', textDecoration: 'underline', fontSize: 'inherit', padding: 0 }, onClick: () => setReload((n) => n + 1) }, '重试')))
-                : h('div', { className: 'jh-download-status' }, h(Icon, { name: 'info', size: 13 }), hasCatalogEntry ? '这个项目还没有发布 Release，下面展示目录快照。' : '这个项目还没有发布 Release，暂时没有可下载的安装包。')) : null,
+                : h('div', { className: 'jh-download-status' }, h(Icon, { name: 'info', size: 13 }), hasSnapshotDownloads ? '这个项目还没有发布 Release，下面展示目录快照。' : app.access ? '这个项目还没有发布 Release。' : '这个项目还没有发布 Release，暂时没有可下载的安装包。')) : null,
               platforms.length > 0 ? h('div', { className: 'jh-platform-tabs', role: 'group', 'aria-label': '选择操作系统' },
                 ...platforms.map((p) => h('button', { key: p, type: 'button', className: 'jh-plat', 'aria-pressed': platform === p, onClick: () => setPlatform(p) }, PLATFORM_LABELS[p] || p))) : null,
               assets.length > 0 ? h('div', { className: 'jh-asset-list' },
                 ...assets.map((asset, index) => h(AssetCard, { key: asset.name + asset.url + index, asset, recommended: index === 0, platform, versionLabel }))) : (liveStatus === 'loading' ? null : h('div', { className: 'jh-warn-box', style: { marginTop: '12px' } },
                 h(Icon, { name: 'info', size: 14 }),
                 h('div', null, liveStatus === 'error'
-                  ? (hasCatalogEntry ? '读取最新发布失败，目录快照里也没有这个平台的安装包。' : '读取最新发布失败，暂时无法获取安装包。')
+                  ? (hasSnapshotDownloads ? '读取最新发布失败，目录快照里也没有这个平台的安装包。' : '读取最新发布失败，暂时无法获取安装包。')
                   : release
                     ? `最新版本 ${release.tag || ''} 没有提供 ${PLATFORM_LABELS[platform] || platform} 的安装文件。可以打开 GitHub Releases 查看全部附件。`
-                    : (hasCatalogEntry ? `目录快照里没有适合 ${PLATFORM_LABELS[platform] || platform} 的安装包。可以到 GitHub Releases 查看作者的完整发布。` : '这个项目暂未发布可下载的 Release 附件。')))),
+                    : (hasSnapshotDownloads
+                      ? `目录快照里没有适合 ${PLATFORM_LABELS[platform] || platform} 的安装包。可以到 GitHub Releases 查看作者的完整发布。`
+                      : app.access
+                        ? `这个项目以「${app.access}」形式提供，没有随目录附带 Windows 安装包；可以到 GitHub Releases 查看作者的完整发布。`
+                        : '这个项目暂未发布可下载的 Release 附件。')))),
               h('div', { className: 'jh-download-tip' },
                 '下载链接指向 GitHub 官方 Release，本插件不托管文件。',
                 h('br', null),
@@ -1066,7 +1075,8 @@ window.__ModuleLoader__.load({
             stars: app.stars || 0, forks: app.forks || 0, openIssues: app.openIssues, license: app.license || '', language: app.language || '',
             version: app.version || '', pushedAt: app.pushedAt || '', homepage: app.homepage || '', url: app.url || `https://github.com/${app.fullName}`,
             avatar: app.avatar || '', icon: app.icon || '', screenshots: app.screenshots || [], downloads: app.downloads || {},
-            topics: app.topics || [], live: app.live === true && !(app.categories && app.categories.length),
+            topics: app.topics || [], ...(app.access ? { access: app.access } : {}),
+            live: app.live === true && !(app.categories && app.categories.length),
           }
           return next
         })
@@ -1256,9 +1266,9 @@ window.__ModuleLoader__.load({
         content = h('div', { className: 'jh-loading', role: 'status' }, h('div', { className: 'jh-spinner' }), '正在打开 Jithub 应用商店…')
       } else if (catalogStatus === 'error') {
         content = h('div', { style: { paddingTop: '26px' } }, h(ErrorBox, { title: '没能读取应用目录', message: catalogError, onRetry: () => setReloadCatalog((n) => n + 1) }))
-      } else if (selected && !trimmedQuery) {
+      } else if (selected) {
         content = h(DetailPage, {
-          key: selected.id, app: selected, hasCatalogEntry: appsById.has(selected.id), favorite: !!favorites[selected.id],
+           key: selected.id, app: selected, favorite: !!favorites[selected.id],
           onToggleFavorite: toggleFavorite, onBack: () => setSelected(null),
         })
       } else if (tab === 'explore') {
@@ -1355,7 +1365,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'jh-view-head' },
             h('div', null,
               h('h1', { className: 'jh-view-title' }, '全部应用'),
-              h('p', { className: 'jh-view-sub' }, `共收录 ${apps.length} 款开源桌面应用，全部提供中文简介和 Windows 安装包入口。按用途或类别慢慢逛。`))),
+            h('p', { className: 'jh-view-sub' }, `共收录 ${apps.length} 款开源桌面应用与 GitHub 项目，全部提供中文简介和分类；其中 ${apps.filter((a) => a.downloads && a.downloads.windows).length} 款附带 Windows 安装包入口。按用途或类别慢慢逛。`))),
           h('div', { className: 'jh-toolbar' },
             h('div', { className: 'jh-chips' }, ...CATEGORIES.map((c) => h('button', { key: c.id, type: 'button', className: 'jh-chip-btn', 'aria-pressed': category === c.id, onClick: () => setCategory(c.id) }, `${c.label} ${categoryCounts[c.id] || 0}`))),
             h('div', { className: 'jh-toolbar-row' },
@@ -1431,7 +1441,7 @@ window.__ModuleLoader__.load({
               h('form', { className: 'jh-search', role: 'search', onSubmit: onHeaderSubmit },
                 h(Icon, { name: 'search', size: 16 }),
                 h('input', {
-                  ref: searchRef, value: query, onChange: (e) => setQuery(e.target.value.slice(0, 160)), maxLength: 160, placeholder: tab === 'explore' ? '搜索整个 GitHub：项目、用途或 topic…' : '搜索应用、用途或 GitHub 仓库…',
+                  ref: searchRef, value: query, onChange: (e) => { setSelected(null); setQuery(e.target.value.slice(0, 160)) }, maxLength: 160, placeholder: tab === 'explore' ? '搜索整个 GitHub：项目、用途或 topic…' : '搜索应用、用途或 GitHub 仓库…',
                   'aria-label': '搜索 Jithub 应用', autoComplete: 'off', spellCheck: false, disabled: !showChrome,
                 }),
                 query ? h('button', { type: 'button', className: 'jh-search-clear', 'aria-label': '清空搜索', title: '清空搜索', onClick: () => { setQuery(''); searchRef.current && searchRef.current.focus() } }, h(Icon, { name: 'close', size: 14 })) : h('kbd', { className: 'jh-kbd' }, 'Ctrl K')),
