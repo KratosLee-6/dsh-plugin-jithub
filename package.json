@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-jithub",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Jithub — browse GitHub like an app store inside DeepSeek Harness, with an auto-synced catalog and an OpenUI-inspired generative picking board.",
   "type": "module",
@@ -25,7 +25,7 @@
     "openui"
   ],
   "engines": {
-    "dsh": "^0.3.0-rc.4"
+    "dsh": "^0.4.0-rc.1"
   },
   "exports": {
     ".": "./index.js",

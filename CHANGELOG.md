@@ -1,5 +1,19 @@
 # 更新记录
 
+## 0.3.1 — 2026-12-28
+
+### DSH 0.4.0-rc.1 兼容适配
+
+- `engines.dsh` 从 `^0.3.0-rc.4` 调整为 `^0.4.0-rc.1`，支持当前 DSH `0.4.0-rc.1`（npm `latest`），不再声明兼容 0.3.x。
+- 对照 DSH `0.3.0-rc.5` 到 `0.4.0-rc.1` 的升级指南与实现，逐项核对插件使用的接口：`agentDefaultModel.currentSelection()`、`llm.prepareCall()` / `stream()`（`text-delta`、`finish.reason`）、`webServer.register()`、`ctx.slots.inject()` / `register()` 及 `dsh.client` 模块清单在 0.4.0-rc.1 中契约未变，因此无需改动业务代码。
+- 适配前已在隔离 profile 复现旧版本被拒绝：`0.3.0` 因 `engines.dsh` 不满足 `0.4.0-rc.1` 被 `incompatible-version` 拦截；更新声明后安装成功，未使用版本豁免。
+
+### 验证
+
+- `npm test`：32 项 Node 测试全部通过；`npm run check` 通过。
+- 在隔离的临时 DSH 环境中安装本地 bundle 并启动 `dsh web`（运行时 `0.4.0-rc.1`）：Web 启动成功，组合配置含 `jithub` 行；`/jithub/api/catalog` 返回 764 款应用，`/jithub/api/repo` 返回实时仓库信息与最新正式版。
+- 无头 Chromium 实测：侧栏 `Jithub` 入口打开正常；全部应用渲染 764 张卡片；RustDesk 详情页读取到最新版本与 Release 安装包；AI 选品在隔离环境缺少模型凭据时正常显示错误说明、重试按钮与本地候选，页面无控制台错误或未捕获异常。隔离环境未配置凭据，真实模型生成未在此次验证。
+
 ## 0.3.0 — 2026-12-26
 
 ### 数据：接入上游 Jithub v0.6.0 的四份应用数据

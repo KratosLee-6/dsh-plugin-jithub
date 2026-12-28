@@ -81,6 +81,8 @@
 
 在 DeepSeek Harness 中通过插件管理安装本仓库或对应发布包，启用后按提示重启一次。仓库根目录就是可安装的插件包，`package.json` 已声明 `dsh.bundle`，Host 与 Client 都是纯 JavaScript，**无需编译或安装运行时依赖**。
 
+> 兼容性：当前版本 `0.3.1` 要求 DSH `^0.4.0-rc.1`，已在 DSH `0.4.0-rc.1` 上完成安装与运行验证。
+
 重启后，在 DSH 左侧栏点击 **Jithub**（蓝色购物袋图标）即可进入应用商店。
 
 > 首次安装或更新插件后，如果 DSH 提示需要重启，请重启 DeepSeek Harness 让 Host 路由与 Client 页面生效。
@@ -145,7 +147,7 @@ node scripts/sync-upstream.mjs --source D:\path\to\mirror --ref v0.6.0 --commit 
 ## 收录与发布
 
 - 2026-12-22：[KratosLee-6/dsh-plugin-jithub](https://github.com/KratosLee-6/dsh-plugin-jithub) 经审核合并进社区精选目录 **[awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)** 的 `ui` 分类（[PR #25317](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/25317)）。
-- 可安装版本以 [GitHub Releases](https://github.com/KratosLee-6/dsh-plugin-jithub/releases) 的 `v0.3.0` 为准；也可以直接使用仓库根目录作为插件包。
+- 可安装版本以 [GitHub Releases](https://github.com/KratosLee-6/dsh-plugin-jithub/releases) 的 `v0.3.1` 为准；也可以直接使用仓库根目录作为插件包。
 
 ## 已知边界
 
@@ -170,6 +172,8 @@ npm run check
 ```
 
 本地开发时在 DSH 的「插件 → 添加」中选择本目录，或使用插件管理工具安装本地 bundle。测试覆盖目录完整性、输入校验、GitHub 返回映射、只读路由与注册清理；Brief 测试覆盖中文需求检索、受控组件解析、流式分片、越界 id 过滤、并发/频控、请求校验和错误映射；同步测试覆盖四源合并、去重、中文保留、分类校验、`overrides` 与幂等 CLI。界面在无头 Chrome 中接入 DSH 的真实浅色/深色主题变量，对发现页、选品台的空白校验、分片流式生成、收藏、进入详情再返回，以及 1280 px / 390 px 两种宽度做了冒烟检查；选品台数据由本地 mock 提供，未连接真实模型。
+
+DSH `0.4.0-rc.1` 适配验证：在隔离的临时 profile 中安装并启动 Web 实例，确认插件通过版本兼容检查、侧栏 `Jithub` 可打开、764 款目录卡片与详情页实时 GitHub 数据正常；AI 选品在无模型凭据时显示可恢复的错误提示与本地候选。该隔离环境未配置凭据，因此没有验证真实模型生成。
 
 ## 许可
 
